@@ -161,3 +161,17 @@ lần hai: trả `200`, `da_lam: true`, kèm
 
 **Đơn web hiện trong phần mềm kho** như mọi đơn khác: vào Nhật ký với nhãn
 *Web* và mã `LP…`, được tính vào Bán chạy, huỷ được ở tab Huỷ đơn bằng mã `LP…`.
+
+## `/da-xuat` — lịch sử đơn đã xuất file in (Trạm in)
+
+Trạm in (`quanlyfilein`) ghi lại mỗi đơn đã xuất file in, để máy nào nạp lại tem cũ
+cũng bị chặn xuất trùng. Cùng khoá `X-Khoa`, không đụng tồn kho.
+
+| Gọi | Làm gì |
+|---|---|
+| `GET /da-xuat?tu=YYYY-MM-DD` | các đơn đã xuất từ ngày đó (bỏ trống = 45 ngày gần nhất) |
+| `POST /da-xuat {"viec":"ghi","dong":[{track,don,san,dv,file,luc,may}]}` | ghi các đơn vừa xuất |
+| `POST /da-xuat {"viec":"xoa","dong":[{ngay,k}]}` | bỏ khỏi lịch sử để cho xuất lại |
+
+Lưu ở Firebase `da-xuat/<ngày giờ VN>/<khoá>`, khoá = mã vận đơn chỉ còn chữ + số
+(không có mã vận đơn thì `D` + mã đơn).
