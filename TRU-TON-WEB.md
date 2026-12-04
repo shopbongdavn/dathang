@@ -175,3 +175,15 @@ cũng bị chặn xuất trùng. Cùng khoá `X-Khoa`, không đụng tồn kho.
 
 Lưu ở Firebase `da-xuat/<ngày giờ VN>/<khoá>`, khoá = mã vận đơn chỉ còn chữ + số
 (không có mã vận đơn thì `D` + mã đơn).
+
+## `/hen` — ghi chú hẹn của Trạm in, dùng chung mọi máy
+
+Chủ shop nhập "khách dặn" (theo mã đơn / mã vận đơn) ở máy nào, máy in tem cũng thấy. Cùng khoá `X-Khoa`.
+
+| Gọi | Làm gì |
+|---|---|
+| `GET /hen` | danh sách (tự dọn dòng quá 45 ngày) |
+| `POST /hen {"viec":"ghi","dong":[{id,ma,text,luc,daIn}]}` | thêm / sửa theo `id` |
+| `POST /hen {"viec":"xoa","id":[...]}` | xoá |
+
+Firebase `hen/<id>`.

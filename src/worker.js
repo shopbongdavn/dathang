@@ -15,6 +15,7 @@
  *                   hoàn tiền quét không ra. Xem src/noima.js.
  *   /da-xuat     — lịch sử đơn đã xuất file in bên Trạm in (quanlyfilein), để
  *                   máy nào cũng chặn được xuất trùng. Xem src/daxuat.js.
+ *   /hen         — ghi chú hẹn của Trạm in, nhập máy nào in máy nào cũng thấy. Xem src/hen.js.
  *   /img?u=...    — tải hộ ảnh sản phẩm. Ảnh trên CDN của sàn thường hết hạn
  *                   hoặc chặn nhúng từ trang khác, nên trang không tải thẳng được.
  *                   Lấy qua đây rồi lưu hẳn ảnh lại thì về sau không mất nữa.
@@ -24,6 +25,7 @@ import { truTon } from "./truton.js";
 import { traVe } from "./trave.js";
 import { noiMa } from "./noima.js";
 import { daXuat } from "./daxuat.js";
+import { hen } from "./hen.js";
 
 const ANH_TOI_DA = 8 * 1024 * 1024; // 8 MB, ảnh sản phẩm không bao giờ to hơn thế
 
@@ -104,6 +106,7 @@ export default {
     if (url.pathname === "/tra-ve") return traVe(request, env);
     if (url.pathname === "/noi-ma") return noiMa(request, env);
     if (url.pathname === "/da-xuat") return daXuat(request, env);
+    if (url.pathname === "/hen") return hen(request, env);
 
     return env.ASSETS.fetch(request);
   }
