@@ -678,14 +678,15 @@ table.list tr.huy code{text-decoration:line-through}
     <p class="note" id="imWho">—</p>
     <div class="prev" id="imPrev"><span>chưa có ảnh</span></div>
     <label><span class="lbl">Dán link ảnh</span>
-      <input type="text" id="imUrl" placeholder="https://… (chuột phải vào ảnh trên TikTok Shop → Sao chép địa chỉ ảnh)"></label>
+      <input type="text" id="imUrl" placeholder="https://… hoặc bấm Ctrl+V để dán ảnh đã sao chép"></label>
     <div class="bar" style="padding:12px 0 0">
       <button class="btn pri" id="imSave">Lưu link</button>
       <button class="btn" id="imFile">Chọn file từ máy</button>
       <button class="btn warn" id="imDel">Xoá ảnh</button>
       <button class="btn" id="imClose">Đóng</button>
     </div>
-    <p class="note" style="margin:10px 0 0">Dán link thì phần mềm tải ảnh về và lưu hẳn lại, nên sau này nguồn có hết hạn hay đổi thì ảnh vẫn còn.</p>
+    <p class="note" style="margin:10px 0 0"><b>Cách chắc nhất:</b> chuột phải vào ảnh trên TikTok Shop → <b>Sao chép hình ảnh</b>, rồi bấm <b>Ctrl+V</b> ngay trong khung này.
+      Dán link thì phần mềm tải ảnh về và lưu hẳn lại; link TikTok hết hạn sau ít giờ nên tải không được thì không lưu link.</p>
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -694,7 +695,7 @@ table.list tr.huy code{text-decoration:line-through}
 "use strict";
 const KEY="ijkho.v1";
 /* Phiên bản phần mềm. Phải trùng với web/version.json thì mới báo bản mới đúng. */
-const APP_VER="9.3", APP_TEN="sửa chữ tiếng Việt bị vỡ trên máy Windows tiếng Anh";
+const APP_VER="9.4", APP_TEN="ảnh sản phẩm nét hơn, dán ảnh bằng Ctrl+V";
 const uid=()=>Math.random().toString(36).slice(2,9);
 /* Ngày phải tính theo giờ máy, KHÔNG dùng toISOString vì cái đó ra giờ UTC.
    Việt Nam là UTC+7 nên mọi lượt trước 7 giờ sáng sẽ bị ghi lùi một ngày. */
@@ -3329,6 +3330,9 @@ async function chupAnhDat(){
 /* ---------- ảnh sản phẩm: dán link hoặc chọn file ---------- */
 let imgFor=null;
 const okImgSrc=v=>/^https?:\/\//i.test(v)||/^data:image\//i.test(v);
+/** Link ảnh có chữ ký / hạn dùng — lưu nguyên link thì sớm muộn cũng chết. */
+const linkHetHan=v=>/ibyteimg|tiktokcdn|byteimg|tiktok/i.test(v)
+  ||/[?&](x-expires|x-signature|expires|signature|x-amz-signature|ps|shcp|shp)=/i.test(v);
 function itemById(id){const x=items().find(v=>v.it.id===id);return x?x.it:null}
 
 function openImg(itemId){
@@ -3349,15 +3353,21 @@ function setImg(src){
   const it=itemById(imgFor);if(!it)return;
   it.img=src;save();renderBoard();drawPrev(src);
 }
-/** Thu nhỏ một ảnh đã tải về thành chuỗi dữ liệu gọn để lưu kèm. */
+/** Thu nhỏ một ảnh đã tải về thành chuỗi dữ liệu gọn để lưu kèm.
+    360px: khung xem trước rộng ~260px, màn hình nét nhân đôi — 180px như trước
+    là mờ. WebP gọn hơn JPEG cùng độ nét; máy nào không xuất được WebP thì JPEG. */
 function thuNho(blobOrUrl){
   return new Promise((ok,loi)=>{
     const im=new Image();
     im.onload=()=>{
-      const W=180,H=Math.max(1,Math.round(im.height*W/im.width));
+      const W=Math.min(360,im.width||360),H=Math.max(1,Math.round(im.height*W/im.width));
       const cv=document.createElement("canvas");cv.width=W;cv.height=H;
-      cv.getContext("2d").drawImage(im,0,0,W,H);
-      try{ok(cv.toDataURL("image/jpeg",.7))}catch(e){loi(e)}
+      const c=cv.getContext("2d");c.imageSmoothingQuality="high";
+      c.drawImage(im,0,0,W,H);
+      try{
+        const w=cv.toDataURL("image/webp",.82);
+        ok(/^data:image\/webp/.test(w)?w:cv.toDataURL("image/jpeg",.85));
+      }catch(e){loi(e)}
     };
     im.onerror=()=>loi(new Error("không đọc được ảnh"));
     im.src=blobOrUrl;
@@ -3382,13 +3392,37 @@ async function saveImgLink(){
     }finally{URL.revokeObjectURL(url)}
     closeImg();toast("Đã tải ảnh về và lưu lại — về sau không mất nữa");
   }catch(e){
-    /* không tải hộ được (chạy ngoài Worker, hoặc nguồn chặn) thì giữ nguyên link */
-    setImg(v);closeImg();
-    toast("Không tải được ảnh về, tạm lưu link. Ảnh có thể mất khi nguồn hết hạn.");
+    /* Link có chữ ký hết hạn (ảnh TikTok: …&t=…&ps=…, x-expires, Signature…)
+       mà lưu nguyên link thì vài giờ sau ảnh biến mất. Giữ ảnh cũ, chỉ cách dán
+       ảnh thẳng — cách đó không dính link nên không bao giờ hết hạn. */
+    if(linkHetHan(v)){
+      toast("Không tải được ảnh từ link này, mà link TikTok sẽ hết hạn nên không lưu link. "
+        +"Chuột phải vào ảnh → Sao chép hình ảnh, rồi bấm Ctrl+V trong khung này.");
+      const o=document.getElementById("imUrl");if(o){o.select()}
+    }else{
+      /* link thường (không hết hạn) thì vẫn tạm lưu link như trước */
+      setImg(v);closeImg();
+      toast("Không tải được ảnh về, tạm lưu link. Ảnh có thể mất khi nguồn hết hạn.");
+    }
   }finally{
     nut.disabled=false;nut.textContent="Lưu link";
   }
 }
+/* Dán ảnh thẳng (Ctrl+V) khi khung ảnh đang mở: chuột phải vào ảnh trên TikTok
+   → Sao chép hình ảnh → dán. Không qua link nên không lo CDN chặn hay hết hạn. */
+document.addEventListener("paste",e=>{
+  const md=document.getElementById("imgModal");
+  if(!md||md.hidden||!imgFor)return;
+  const ds=[...((e.clipboardData&&e.clipboardData.items)||[])];
+  const anh=ds.find(x=>x.kind==="file"&&/^image\//.test(x.type));
+  if(!anh)return;                    /* dán chữ (link) thì để ô link nhận như thường */
+  e.preventDefault();
+  const f=anh.getAsFile();if(!f)return;
+  const url=URL.createObjectURL(f);
+  thuNho(url).then(d=>{setImg(d);closeImg();toast("Đã dán ảnh và lưu lại")},
+                   ()=>toast("Không đọc được ảnh vừa dán"))
+    .finally(()=>URL.revokeObjectURL(url));
+});
 /** Chọn file thì thu nhỏ trước khi lưu, tránh phình bộ nhớ và chậm đồng bộ. */
 function pickImageFile(){
   const inp=document.createElement("input");

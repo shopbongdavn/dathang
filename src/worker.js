@@ -29,6 +29,22 @@ import { hen } from "./hen.js";
 
 const ANH_TOI_DA = 8 * 1024 * 1024; // 8 MB, ảnh sản phẩm không bao giờ to hơn thế
 
+/** Nhận ra ảnh theo mấy byte đầu, phòng khi CDN gắn nhãn sai (octet-stream…).
+    Trả về content-type đúng, hoặc "" nếu không phải ảnh. */
+function kieuAnh(b, nhan) {
+  const chu = (i, n) => String.fromCharCode(...b.slice(i, i + n));
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  if (b[0] === 0x89 && chu(1, 3) === "PNG") return "image/png";
+  if (chu(0, 3) === "GIF") return "image/gif";
+  if (chu(0, 4) === "RIFF" && chu(8, 4) === "WEBP") return "image/webp";
+  if (chu(4, 4) === "ftyp") {
+    const loai = chu(8, 4);
+    if (/^avi[fs]$/.test(loai)) return "image/avif";
+    if (/^(heic|heix|hevc|mif1|msf1)$/.test(loai)) return "image/heic";
+  }
+  return /^image\//i.test(nhan) ? nhan : "";
+}
+
 async function taiAnh(request) {
   const u = new URL(request.url).searchParams.get("u") || "";
   let dich;
@@ -41,33 +57,30 @@ async function taiAnh(request) {
     return new Response("chỉ nhận http hoặc https", { status: 400 });
   }
 
-  let r;
-  try {
-    r = await fetch(dich.toString(), {
-      headers: {
-        // CDN của sàn thường chặn khi không có hai dòng này
-        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
-        "referer": dich.origin + "/",
-        "accept": "image/avif,image/webp,image/jpeg,image/png,*/*"
-      },
-      cf: { cacheTtl: 300, cacheEverything: true }
-    });
-  } catch (e) {
-    return new Response("không tải được ảnh: " + e, { status: 502 });
+  /* Mỗi CDN chặn kiểu khác nhau: có nơi đòi Referer đúng tên miền, có nơi
+     (ảnh TikTok Shop) lại chặn đúng cái Referer lạ đó. Thử lần lượt, cái nào
+     ra ảnh thì lấy. */
+  const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36";
+  const cachThu = [dich.origin + "/", "", "https://www.tiktok.com/", "https://shop.tiktok.com/"];
+  let r = null, kieu = "", buf = null, loiCuoi = "";
+  for (const ref of cachThu) {
+    const h = { "user-agent": UA, "accept": "image/avif,image/webp,image/jpeg,image/png,*/*" };
+    if (ref) h.referer = ref;
+    try {
+      r = await fetch(dich.toString(), { headers: h, cf: { cacheTtl: 300, cacheEverything: true } });
+    } catch (e) { loiCuoi = "không tải được ảnh: " + e; continue; }
+    if (!r.ok) { loiCuoi = "nguồn ảnh trả về " + r.status; continue; }
+    const co = Number(r.headers.get("content-length") || 0);
+    if (co > ANH_TOI_DA) return new Response("ảnh quá lớn", { status: 413 });
+    buf = await r.arrayBuffer();
+    if (buf.byteLength > ANH_TOI_DA) return new Response("ảnh quá lớn", { status: 413 });
+    kieu = kieuAnh(new Uint8Array(buf.slice(0, 16)), r.headers.get("content-type") || "");
+    if (kieu) break;
+    loiCuoi = "địa chỉ này không phải ảnh (" + (r.headers.get("content-type") || "?") + ")";
+    buf = null;
   }
-
-  if (!r.ok) {
-    return new Response("nguồn ảnh trả về " + r.status, { status: 502 });
-  }
-  const kieu = r.headers.get("content-type") || "";
-  if (!kieu.startsWith("image/")) {
-    return new Response("địa chỉ này không phải ảnh (" + kieu + ")", { status: 415 });
-  }
-  const co = Number(r.headers.get("content-length") || 0);
-  if (co > ANH_TOI_DA) {
-    return new Response("ảnh quá lớn", { status: 413 });
-  }
-
+  if (!buf) return new Response(loiCuoi || "không tải được ảnh", { status: loiCuoi.includes("không phải ảnh") ? 415 : 502 });
+  r = { body: buf };
   return new Response(r.body, {
     headers: {
       "content-type": kieu,
