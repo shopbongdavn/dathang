@@ -686,7 +686,7 @@ table.list tr.huy code{text-decoration:line-through}
       <button class="btn" id="imClose">Đóng</button>
     </div>
     <p class="note" style="margin:10px 0 0"><b>Cách chắc nhất:</b> chuột phải vào ảnh trên TikTok Shop → <b>Sao chép hình ảnh</b>, rồi bấm <b>Ctrl+V</b> ngay trong khung này.
-      Dán link thì phần mềm tải ảnh về và lưu hẳn lại; link TikTok hết hạn sau ít giờ nên tải không được thì không lưu link.</p>
+      Dán link thì phần mềm <b>giữ link gốc</b> để hiện ảnh nét như trên sàn, kèm một bản dự phòng trong máy — link hỏng thì tự dùng bản dự phòng.</p>
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -695,7 +695,7 @@ table.list tr.huy code{text-decoration:line-through}
 "use strict";
 const KEY="ijkho.v1";
 /* Phiên bản phần mềm. Phải trùng với web/version.json thì mới báo bản mới đúng. */
-const APP_VER="9.4", APP_TEN="ảnh sản phẩm nét hơn, dán ảnh bằng Ctrl+V";
+const APP_VER="9.5", APP_TEN="giữ link ảnh gốc TikTok, kèm bản dự phòng";
 const uid=()=>Math.random().toString(36).slice(2,9);
 /* Ngày phải tính theo giờ máy, KHÔNG dùng toISOString vì cái đó ra giờ UTC.
    Việt Nam là UTC+7 nên mọi lượt trước 7 giờ sáng sẽ bị ghi lùi một ngày. */
@@ -1590,6 +1590,7 @@ function fbCay(){
     g.items.forEach((it,j)=>{
       t.mh[it.sku]={ten:it.ten||"",gid:g.id,tt:j,phu:maPhu(it).join(","),
         phoi:dsPhoi(it).join(",")};
+      if(it.anhLink)t.mh[it.sku].al=it.anhLink;   /* link ảnh gốc trên sàn */
       const k={};SZ(g).forEach(z=>{k[z]=oRaChu(cellOf(it,z))});
       t.kho[it.sku]=k;
       if(it.img)t.anh[it.sku]=it.img;
@@ -1666,7 +1667,7 @@ function fbVeS(t){
     /* lấy đúng những size có trên máy chủ, không ép về dải mặc định */
     const co=Object.keys(kho[sku]||{});
     (co.length?co:SZ(g)).forEach(z=>{o[chuanSz(z)]=oVaoO((kho[sku]||{})[z])});
-    g.items.push({id:sku,sku,ten:String(mh[sku].ten||""),img:anh[sku]||"",sizes:o,
+    g.items.push({id:sku,sku,ten:String(mh[sku].ten||""),img:anh[sku]||"",anhLink:String(mh[sku].al||""),sizes:o,
       alias:String(mh[sku].phu||"").split(",").map(chuanMaSku).filter(Boolean),
       phoi:String(mh[sku].phoi||"").split(",").map(chuanMaSku).filter(Boolean)});
   });
@@ -1770,6 +1771,7 @@ function fbDatLa(m){
       if(!x){const it={id:a[1],sku:a[1],ten:"",img:"",sizes:{}};g.items.push(it);x={g,it}}
       else if(x.g!==g){x.g.items=x.g.items.filter(i2=>i2!==x.it);g.items.push(x.it)}
       x.it.ten=String(v.ten||"");
+      x.it.anhLink=String(v.al||"");
       x.it.alias=String(v.phu||"").split(",").map(chuanMaSku).filter(Boolean);
     }
   }
@@ -2980,7 +2982,7 @@ function renderBoard(){
         ${SZ(g).map(z=>`<td>${z}</td>`).join("")}<td></td>${xoa?'<td class="noprint"></td>':""}</tr>`:""}
       <tr class="row">
         <td class="pic"><div class="ph" data-img="${it.id}" role="button" tabindex="0"
-          title="Bấm để đổi ảnh">${it.img?`<img src="${it.img}" alt="${esc(it.ten)}">`:'<span>+ ảnh</span>'}</div></td>
+          title="Bấm để đổi ảnh">${anhHtml(it,it.ten)||'<span>+ ảnh</span>'}</div></td>
         ${gon?"":`<td class="sku" data-edsku="${it.id}" role="button" tabindex="0"
           title="Bấm để sửa tên và mã SKU"><b class="ten">${esc(it.ten||it.sku)}</b><code>${esc(it.sku)}<span class="but">✎</span></code>${maPhu(it).length?`<code class="phu">+ ${esc(maPhu(it).join(", "))}</code>`:""}${
             laPhoi(it)?`<code class="phoi">phối ${esc(dsPhoi(it).join(" + "))}</code>`:""}</td>`}
@@ -3187,7 +3189,7 @@ async function veAnhDat(){
      riêng của một thương hiệu vẫn ghi tổng của thương hiệu khác cộng vào. */
   const tongPhieu=ds.reduce((a,it)=>a+datItem(it),0);
   const anh=new Map();
-  await Promise.all(ds.map(async it=>anh.set(it.id,await taiAnh(it.img))));
+  await Promise.all(ds.map(async it=>anh.set(it.id,await taiAnh(it.img||it.anhLink))));
 
   const R=Math.min(3,Math.max(2,Math.round(devicePixelRatio||1)+1));
   const F=n=>`${n}px Arial,"Helvetica Neue",Helvetica,sans-serif`;
@@ -3329,29 +3331,41 @@ async function chupAnhDat(){
 
 /* ---------- ảnh sản phẩm: dán link hoặc chọn file ---------- */
 let imgFor=null;
+/** Ảnh của một mã: hiện thẳng từ link gốc trên sàn (nét như trên TikTok Shop);
+    link hỏng / hết hạn thì tự chuyển sang bản sao đã lưu trong máy.
+    no-referrer: CDN TikTok chặn ảnh nhúng từ trang lạ khi có Referer. */
+function anhHtml(it,alt){
+  const goc=/^https?:/i.test(it.anhLink||"")?it.anhLink:"",du=it.img||"",src=goc||du;
+  if(!src)return "";
+  const doi=goc&&du&&du!==goc
+    ?` data-du="${esc(du)}" onerror="if(this.dataset.du&&this.getAttribute('src')!==this.dataset.du){this.src=this.dataset.du}else{this.style.visibility='hidden'}"`
+    :` onerror="this.style.visibility='hidden'"`;
+  return `<img src="${esc(src)}" alt="${esc(alt||"")}" referrerpolicy="no-referrer" loading="lazy"${doi}>`;
+}
 const okImgSrc=v=>/^https?:\/\//i.test(v)||/^data:image\//i.test(v);
-/** Link ảnh có chữ ký / hạn dùng — lưu nguyên link thì sớm muộn cũng chết. */
-const linkHetHan=v=>/ibyteimg|tiktokcdn|byteimg|tiktok/i.test(v)
-  ||/[?&](x-expires|x-signature|expires|signature|x-amz-signature|ps|shcp|shp)=/i.test(v);
 function itemById(id){const x=items().find(v=>v.it.id===id);return x?x.it:null}
 
 function openImg(itemId){
   const it=itemById(itemId);if(!it)return;
   imgFor=itemId;
   document.getElementById("imWho").textContent=it.sku+(it.ten?" · "+it.ten:"");
-  document.getElementById("imUrl").value=/^https?:/i.test(it.img||"")?it.img:"";
-  drawPrev(it.img||"");
+  /* ô link luôn hiện link ảnh gốc đã lưu, để xem lại / chép đi chỗ khác */
+  document.getElementById("imUrl").value=it.anhLink||(/^https?:/i.test(it.img||"")?it.img:"");
+  drawPrev(it);
   document.getElementById("imgModal").hidden=false;
   document.getElementById("imUrl").focus();
 }
-function drawPrev(src){
+function drawPrev(it){
   const b=document.getElementById("imPrev");
-  b.innerHTML=src?`<img src="${esc(src)}" alt="">`:'<span>chưa có ảnh</span>';
+  b.innerHTML=(it&&anhHtml(it,""))||'<span>chưa có ảnh</span>';
 }
 function closeImg(){document.getElementById("imgModal").hidden=true;imgFor=null}
-function setImg(src){
+/** Lưu ảnh cho mã đang mở: img = bản sao trong máy, link = link gốc trên sàn
+    (để trống khi ảnh dán / chọn từ máy — ảnh đó không có link). */
+function setImg(src,link){
   const it=itemById(imgFor);if(!it)return;
-  it.img=src;save();renderBoard();drawPrev(src);
+  it.img=src||"";it.anhLink=link||"";
+  save();renderBoard();drawPrev(it);
 }
 /** Thu nhỏ một ảnh đã tải về thành chuỗi dữ liệu gọn để lưu kèm.
     360px: khung xem trước rộng ~260px, màn hình nét nhân đôi — 180px như trước
@@ -3378,32 +3392,24 @@ async function saveImgLink(){
   const v=document.getElementById("imUrl").value.trim();
   if(!v){toast("Chưa dán link nào");return}
   if(!okImgSrc(v)){toast("Link phải bắt đầu bằng http:// hoặc https://");return}
-  if(/^data:image\//i.test(v)){setImg(v);closeImg();toast("Đã lưu ảnh");return}
+  if(/^data:image\//i.test(v)){setImg(v,"");closeImg();toast("Đã lưu ảnh");return}
   const nut=document.getElementById("imSave");
   nut.disabled=true;nut.textContent="Đang tải ảnh…";
-  let xong=false;
+  /* Giữ nguyên link gốc trên sàn (ảnh hiện thẳng từ link, nét như trên sàn),
+     kèm một bản sao 360px trong máy để dự phòng khi link hỏng / hết hạn. */
   try{
     const r=await fetch("img?u="+encodeURIComponent(v));
     if(!r.ok)throw new Error(await r.text());
     const blob=await r.blob();
     const url=URL.createObjectURL(blob);
-    try{
-      setImg(await thuNho(url));xong=true;
-    }finally{URL.revokeObjectURL(url)}
-    closeImg();toast("Đã tải ảnh về và lưu lại — về sau không mất nữa");
+    try{setImg(await thuNho(url),v)}finally{URL.revokeObjectURL(url)}
+    closeImg();toast("Đã lưu link ảnh, kèm bản dự phòng trong máy");
   }catch(e){
-    /* Link có chữ ký hết hạn (ảnh TikTok: …&t=…&ps=…, x-expires, Signature…)
-       mà lưu nguyên link thì vài giờ sau ảnh biến mất. Giữ ảnh cũ, chỉ cách dán
-       ảnh thẳng — cách đó không dính link nên không bao giờ hết hạn. */
-    if(linkHetHan(v)){
-      toast("Không tải được ảnh từ link này, mà link TikTok sẽ hết hạn nên không lưu link. "
-        +"Chuột phải vào ảnh → Sao chép hình ảnh, rồi bấm Ctrl+V trong khung này.");
-      const o=document.getElementById("imUrl");if(o){o.select()}
-    }else{
-      /* link thường (không hết hạn) thì vẫn tạm lưu link như trước */
-      setImg(v);closeImg();
-      toast("Không tải được ảnh về, tạm lưu link. Ảnh có thể mất khi nguồn hết hạn.");
-    }
+    /* không tải được bản sao (CDN chặn máy chủ tải hộ): vẫn lưu link, ảnh hiện
+       thẳng từ link như bên TikTok. Bỏ bản sao cũ — đó là ảnh trước, không
+       phải ảnh của link mới. */
+    setImg("",v);closeImg();
+    toast("Đã lưu link ảnh. Chưa tải được bản dự phòng — ảnh hiện thẳng từ link; link hỏng thì dán lại ảnh (Ctrl+V).");
   }finally{
     nut.disabled=false;nut.textContent="Lưu link";
   }
@@ -3419,7 +3425,7 @@ document.addEventListener("paste",e=>{
   e.preventDefault();
   const f=anh.getAsFile();if(!f)return;
   const url=URL.createObjectURL(f);
-  thuNho(url).then(d=>{setImg(d);closeImg();toast("Đã dán ảnh và lưu lại")},
+  thuNho(url).then(d=>{setImg(d,"");closeImg();toast("Đã dán ảnh và lưu lại")},
                    ()=>toast("Không đọc được ảnh vừa dán"))
     .finally(()=>URL.revokeObjectURL(url));
 });
@@ -3431,7 +3437,7 @@ function pickImageFile(){
     const f=inp.files[0];if(!f)return;
     const fr=new FileReader();
     fr.onload=()=>{
-      thuNho(fr.result).then(d=>{setImg(d);closeImg();toast("Đã cập nhật ảnh")},
+      thuNho(fr.result).then(d=>{setImg(d,"");closeImg();toast("Đã cập nhật ảnh")},
                                ()=>toast("Không đọc được ảnh này"));
     };
     fr.readAsDataURL(f);
@@ -4581,7 +4587,7 @@ document.addEventListener("click",async e=>{
   }
   if(id==="imSave"){saveImgLink();return}
   if(id==="imFile"){pickImageFile();return}
-  if(id==="imDel"){setImg("");closeImg();toast("Đã xoá ảnh");return}
+  if(id==="imDel"){setImg("","");closeImg();toast("Đã xoá ảnh");return}
   if(id==="imClose"){closeImg();return}
   if(id==="dnKeyOk"){
     const o=document.getElementById("dnKey"),k=(o&&o.value||"").trim();
