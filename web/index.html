@@ -57,6 +57,11 @@
   --het:#E8756F; --het-soft:#2B1416;
   --shadow:0 1px 2px rgba(0,0,0,.5), 0 10px 30px -22px #000;
 }
+/* màu nhãn loại đế */
+:root{--de-tf:#0F6E60;--de-tf-s:#DCEEEA;--de-fg:#1D5FB8;--de-fg-s:#E2ECFA;--de-mg:#B24A00;--de-mg-s:#FBE6D4;--de-ag:#6B3FB5;--de-ag-s:#ECE4F8}
+@media (prefers-color-scheme:dark){:root{--de-tf:#3FB8A2;--de-tf-s:#11302B;--de-fg:#86B4F2;--de-fg-s:#15253B;--de-mg:#F2A466;--de-mg-s:#3A2414;--de-ag:#BBA0F2;--de-ag-s:#2A1F3F}}
+:root[data-theme="light"]{--de-tf:#0F6E60;--de-tf-s:#DCEEEA;--de-fg:#1D5FB8;--de-fg-s:#E2ECFA;--de-mg:#B24A00;--de-mg-s:#FBE6D4;--de-ag:#6B3FB5;--de-ag-s:#ECE4F8}
+:root[data-theme="dark"]{--de-tf:#3FB8A2;--de-tf-s:#11302B;--de-fg:#86B4F2;--de-fg-s:#15253B;--de-mg:#F2A466;--de-mg-s:#3A2414;--de-ag:#BBA0F2;--de-ag-s:#2A1F3F}
 *{box-sizing:border-box}
 /* Thuộc tính hidden phải thắng mọi display tự đặt. Thiếu dòng này thì khung nào
    có display:flex/grid (như băng nhắc việc) bảo ẩn mà vẫn hiện thành ô rỗng. */
@@ -246,6 +251,20 @@ td.pic .ph{width:54px;height:54px;border-radius:9px;background:var(--sunk);displ
 td.pic .ph img{width:100%;height:100%;object-fit:cover;display:block}
 td.pic .ph span{font-size:10px;color:var(--ink3);text-align:center;padding:2px}
 table.grid td.sku{text-align:left;padding:6px 12px;width:210px;min-width:170px}
+td.sku.co-de{padding-right:58px}
+td.sku .de{position:absolute;right:10px;top:50%;transform:translateY(-50%);min-width:38px;height:24px;padding:0 7px;
+  border-radius:99px;border:1px solid transparent;font:700 11.5px/22px var(--mono);letter-spacing:.04em;cursor:pointer;
+  background:var(--sunk);color:var(--ink2)}
+td.sku .de.de-tf{background:var(--de-tf-s);color:var(--de-tf)}
+td.sku .de.de-fg{background:var(--de-fg-s);color:var(--de-fg)}
+td.sku .de.de-mg{background:var(--de-mg-s);color:var(--de-mg)}
+td.sku .de.de-ag{background:var(--de-ag-s);color:var(--de-ag)}
+td.sku .de.tay{border-color:currentColor}                 /* chọn tay: có viền */
+td.sku .de.trong{background:none;border:1px dashed var(--line2);color:var(--ink3);font-family:var(--sans);
+  font-weight:600;letter-spacing:0;opacity:0;transition:opacity .15s}
+tr.row:hover td.sku .de.trong,td.sku .de.trong:focus-visible{opacity:1}
+@media(hover:none){td.sku .de.trong{opacity:.55}}
+@media(max-width:640px){td.sku.co-de{padding-right:48px}td.sku .de{right:6px;min-width:34px;height:22px;font-size:10.5px;line-height:20px;padding:0 5px}}
 td.sku b.ten{display:block;font-size:14px;font-weight:700;letter-spacing:-.01em;line-height:1.25}
 td.sku code{font-family:var(--mono);font-size:12px;color:var(--ink3);display:block;letter-spacing:-.02em;margin-top:2px}
 td.sku code.phu{font-size:10.5px;color:var(--act);opacity:.85;margin-top:1px}
@@ -695,7 +714,7 @@ table.list tr.huy code{text-decoration:line-through}
 "use strict";
 const KEY="ijkho.v1";
 /* Phiên bản phần mềm. Phải trùng với web/version.json thì mới báo bản mới đúng. */
-const APP_VER="9.5", APP_TEN="giữ link ảnh gốc TikTok, kèm bản dự phòng";
+const APP_VER="9.6", APP_TEN="nhãn loại đế TF / FG / MG / AG cạnh tên mã";
 const uid=()=>Math.random().toString(36).slice(2,9);
 /* Ngày phải tính theo giờ máy, KHÔNG dùng toISOString vì cái đó ra giờ UTC.
    Việt Nam là UTC+7 nên mọi lượt trước 7 giờ sáng sẽ bị ghi lùi một ngày. */
@@ -1304,6 +1323,38 @@ const thSz=z=>z===SZ_KHONG?"Số lượng":z;          /* đầu cột bảng kh
 const szNhan=z=>chuanSz(z)===SZ_KHONG?"—":"size "+z; /* chữ "size 40" trong nhật ký */
 /** Nhóm chứa mã hàng này. */
 const nhomCua=it=>S.groups.find(v=>v.items.indexOf(it)>=0);
+/* ---------- loại đế: TF, FG, MG, AG ----------
+   Tự đoán từ tên ("Tím MG") rồi tới mã (ij-f50tf-t, neo4fg-d, mervp15-hkag).
+   Đoán sai hay không ra thì bấm nhãn chọn tay: it.de = "TF"…"AG", "0" = không
+   có loại đế, "" = để app tự đoán. */
+const LOAI_DE=["TF","FG","MG","AG"];
+function doanDe(it){
+  const m=String(it.ten||"").match(/(?:^|[^a-z])(tf|fg|mg|ag)(?:[^a-z]|$)/i);
+  if(m)return m[1].toUpperCase();
+  for(const seg of String(it.sku||"").toLowerCase().split("-")){
+    const m2=/(tf|fg|mg|ag)$/.exec(seg);
+    if(m2)return m2[1].toUpperCase();
+  }
+  return "";
+}
+const deCua=it=>it.de==="0"?"":(LOAI_DE.includes(it.de)?it.de:doanDe(it));
+function nhanDe(it){
+  const de=deCua(it);
+  return `<button type="button" class="de${de?" de-"+de.toLowerCase():" trong"}${it.de?" tay":""}" data-de="${it.id}"
+    title="${de?`Đế ${de}${it.de?"":" — tự đoán theo tên/mã"}. `:""}Bấm để chọn loại đế">${de||"+ đế"}</button>`;
+}
+function chonDe(id){
+  const it=itemById(id);if(!it)return;
+  const doan=doanDe(it);
+  const v=prompt(`Loại đế của ${it.ten||it.sku} (${it.sku})\n\nGõ TF, FG, MG hoặc AG.\n`
+    +`Để trống = tự đoán theo tên / mã${doan?` (đang đoán: ${doan})`:" (chưa đoán ra)"}.\nGõ 0 = không có loại đế.`,
+    it.de&&it.de!=="0"?it.de:it.de==="0"?"0":"");
+  if(v===null)return;
+  const t=v.trim().toUpperCase();
+  if(t&&t!=="0"&&!LOAI_DE.includes(t)){toast("Chỉ nhận TF, FG, MG, AG, 0 hoặc để trống");return}
+  it.de=t;save();renderBoard();
+  toast(t==="0"?"Đã bỏ loại đế":t?`Đã đặt đế ${t}`:(doan?`Để app tự đoán: ${doan}`:"Để app tự đoán"));
+}
 const SZmac=()=>S.settings.sizes.map(chuanSz);
 /** Dải size của nhóm chứa mã này. */
 const szCuaIt=it=>{const g=S.groups.find(v=>v.items.indexOf(it)>=0);return SZ(g)};
@@ -1591,6 +1642,7 @@ function fbCay(){
       t.mh[it.sku]={ten:it.ten||"",gid:g.id,tt:j,phu:maPhu(it).join(","),
         phoi:dsPhoi(it).join(",")};
       if(it.anhLink)t.mh[it.sku].al=it.anhLink;   /* link ảnh gốc trên sàn */
+      if(it.de)t.mh[it.sku].de=it.de;             /* loại đế chọn tay */
       const k={};SZ(g).forEach(z=>{k[z]=oRaChu(cellOf(it,z))});
       t.kho[it.sku]=k;
       if(it.img)t.anh[it.sku]=it.img;
@@ -1667,7 +1719,7 @@ function fbVeS(t){
     /* lấy đúng những size có trên máy chủ, không ép về dải mặc định */
     const co=Object.keys(kho[sku]||{});
     (co.length?co:SZ(g)).forEach(z=>{o[chuanSz(z)]=oVaoO((kho[sku]||{})[z])});
-    g.items.push({id:sku,sku,ten:String(mh[sku].ten||""),img:anh[sku]||"",anhLink:String(mh[sku].al||""),sizes:o,
+    g.items.push({id:sku,sku,ten:String(mh[sku].ten||""),img:anh[sku]||"",anhLink:String(mh[sku].al||""),de:String(mh[sku].de||""),sizes:o,
       alias:String(mh[sku].phu||"").split(",").map(chuanMaSku).filter(Boolean),
       phoi:String(mh[sku].phoi||"").split(",").map(chuanMaSku).filter(Boolean)});
   });
@@ -1772,6 +1824,7 @@ function fbDatLa(m){
       else if(x.g!==g){x.g.items=x.g.items.filter(i2=>i2!==x.it);g.items.push(x.it)}
       x.it.ten=String(v.ten||"");
       x.it.anhLink=String(v.al||"");
+      x.it.de=String(v.de||"");
       x.it.alias=String(v.phu||"").split(",").map(chuanMaSku).filter(Boolean);
     }
   }
@@ -2925,7 +2978,7 @@ let timKiem="";
 function khop(g,it){
   if(!timKiem)return true;
   const q=timKiem.toLowerCase();
-  return (g.ten+" "+thCua(g)+" "+it.sku+" "+(it.ten||"")).toLowerCase().includes(q);
+  return (g.ten+" "+thCua(g)+" "+it.sku+" "+(it.ten||"")+" "+deCua(it)).toLowerCase().includes(q);
 }
 function renderBoard(){
   const box=document.getElementById("board");
@@ -2983,8 +3036,8 @@ function renderBoard(){
       <tr class="row">
         <td class="pic"><div class="ph" data-img="${it.id}" role="button" tabindex="0"
           title="Bấm để đổi ảnh">${anhHtml(it,it.ten)||'<span>+ ảnh</span>'}</div></td>
-        ${gon?"":`<td class="sku" data-edsku="${it.id}" role="button" tabindex="0"
-          title="Bấm để sửa tên và mã SKU"><b class="ten">${esc(it.ten||it.sku)}</b><code>${esc(it.sku)}<span class="but">✎</span></code>${maPhu(it).length?`<code class="phu">+ ${esc(maPhu(it).join(", "))}</code>`:""}${
+        ${gon?"":`<td class="sku${ks?"":" co-de"}" data-edsku="${it.id}" role="button" tabindex="0"
+          title="Bấm để sửa tên và mã SKU">${ks?"":nhanDe(it)}<b class="ten">${esc(it.ten||it.sku)}</b><code>${esc(it.sku)}<span class="but">✎</span></code>${maPhu(it).length?`<code class="phu">+ ${esc(maPhu(it).join(", "))}</code>`:""}${
             laPhoi(it)?`<code class="phoi">phối ${esc(dsPhoi(it).join(" + "))}</code>`:""}</td>`}
         ${SZ(g).map(s=>cellHtml(it,s)).join("")}
         ${ks?"":`<td class="tot"${mode==="order"?' style="color:var(--act)"':""}>${mode==="order"?(datItem(it)||""):totItem(it)}</td>`}
@@ -4514,6 +4567,8 @@ function exportCsv(){
 /* ═══════════ sự kiện ═══════════ */
 document.addEventListener("click",async e=>{
   const t=e.target,btn=t.closest("button"),ph=t.closest("[data-img]");
+  const bde=t.closest("[data-de]");
+  if(bde){chonDe(bde.dataset.de);return}
   const es=t.closest("[data-edsku]");
   if(es&&!btn){suaMa(es.dataset.edsku);return}
   /* Phải nằm trên chỗ "không phải nút thì thôi" bên dưới, vì đây là bấm vào cả dòng. */
