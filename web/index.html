@@ -349,6 +349,10 @@ table.list tfoot td{background:var(--sunk);font-weight:640}
 tr.tsrow td{padding:7px 12px;background:var(--sunk);border-bottom:1px solid var(--line);text-align:left}
 .tsbar{position:sticky;left:12px;display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 72px)}
 .tsbar .ts{font-size:12px;line-height:1.3;padding:3px 9px;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.tsbar .ts.de-tf{background:var(--de-tf-s);color:var(--de-tf);border-color:transparent;font-weight:600}
+.tsbar .ts.de-fg{background:var(--de-fg-s);color:var(--de-fg);border-color:transparent;font-weight:600}
+.tsbar .ts.de-mg{background:var(--de-mg-s);color:var(--de-mg);border-color:transparent;font-weight:600}
+.tsbar .ts.de-ag{background:var(--de-ag-s);color:var(--de-ag);border-color:transparent;font-weight:600}
 .tsbar .ts.gia{color:var(--ink);font-weight:700;font-family:var(--mono)}
 .tsbar .btn.sm{min-height:26px;padding:2px 10px;font-size:12px}
 @media(max-width:640px){.tsbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
@@ -741,7 +745,7 @@ table.list tr.huy code{text-decoration:line-through}
 "use strict";
 const KEY="ijkho.v1";
 /* Phiên bản phần mềm. Phải trùng với web/version.json thì mới báo bản mới đúng. */
-const APP_VER="9.7", APP_TEN="thông số sản phẩm: chất liệu, khâu đế, hộp, giá bán, quà tặng";
+const APP_VER="9.8", APP_TEN="thông số riêng theo loại đế — Ijomi đế MG tự là khâu mũi";
 const uid=()=>Math.random().toString(36).slice(2,9);
 /* Ngày phải tính theo giờ máy, KHÔNG dùng toISOString vì cái đó ra giờ UTC.
    Việt Nam là UTC+7 nên mọi lượt trước 7 giờ sáng sẽ bị ghi lùi một ngày. */
@@ -1384,15 +1388,37 @@ function docGia(v){
   if(nhan===1&&n<10000)n*=1000;                     /* gõ "450" = 450 nghìn */
   return Math.round(n)>0?Math.round(n):0;
 }
-const tsCua=(g,it)=>Object.assign({},(g&&g.ts)||{},(it&&it.ts)||{});
+/* Thông số xét theo 3 tầng: cả nhóm → riêng loại đế (MG, TF…) → riêng mã.
+   Tầng loại đế có sẵn vài mặc định theo hãng (không lưu, sửa được bằng
+   "Riêng đế …" trong khung): hàng Ijomi đế MG chỉ khâu mũi, không khâu full. */
+const TS_MACDINH=[{th:"ijomi",de:"MG",ts:{khau:"Khâu mũi"}}];
+function tsMacDinhDe(g,de){
+  const th=chuanTh(thCua(g)).toLowerCase(),o={};
+  TS_MACDINH.forEach(r=>{if(r.de===de&&r.th===th)Object.assign(o,r.ts)});
+  return o;
+}
+const tsDeCua=(g,de)=>de?Object.assign({},tsMacDinhDe(g,de),((g&&g.tsDe)||{})[de]||{}):{};
+const tsCua=(g,it)=>Object.assign({},(g&&g.ts)||{},tsDeCua(g,it?deCua(it):""),(it&&it.ts)||{});
+/** Các loại đế đang có trong nhóm, theo thứ tự TF FG MG AG. */
+const dsDeNhom=g=>LOAI_DE.filter(d=>g.items.some(it=>deCua(it)===d));
 function nhanTs(k,v){
   const f=TS.find(x=>x.k===k);if(!f||v===""||v==null)return "";
   return f.tien?tienVN(v):(f.nhan?f.nhan(v):v);
 }
 const chipTs=o=>TS.filter(f=>o[f.k]!==undefined&&o[f.k]!=="").map(f=>
   `<span class="ts${f.tien?" gia":""}" title="${esc(f.ten)}">${esc(nhanTs(f.k,o[f.k]))}</span>`).join("");
+/** Nhãn "MG: Khâu mũi" — chỉ những mục của loại đế đó khác với cả nhóm. */
+function chipDe(g){
+  const nhom=g.ts||{};
+  return dsDeNhom(g).map(de=>{
+    const o=tsDeCua(g,de),ds=TS.filter(f=>o[f.k]!==undefined&&o[f.k]!==""&&o[f.k]!==nhom[f.k]);
+    if(!ds.length)return "";
+    const md=ds.some(f=>tsMacDinhDe(g,de)[f.k]!==undefined&&!(((g.tsDe||{})[de]||{})[f.k]!==undefined));
+    return `<span class="ts de-${de.toLowerCase()}" title="Riêng các mã đế ${de}${md?" — mặc định của hàng "+esc(thCua(g)):""}">${de}: ${esc(ds.map(f=>nhanTs(f.k,o[f.k])).join(" · "))}</span>`;
+  }).join("");
+}
 function tsRow(g,n){
-  const c=chipTs(g.ts||{});
+  const c=chipTs(g.ts||{})+chipDe(g);
   return `<tr class="tsrow"><td colspan="${n}"><div class="tsbar">${c}
     <button type="button" class="btn sm" data-ts="${g.id}">${c?"✎ Thông số":"+ Thông số: chất liệu, giá bán…"}</button></div></td></tr>`;
 }
@@ -1401,33 +1427,42 @@ function tsRieng(it){
   return ds.length?`<code class="tsrieng" title="Thông số riêng của mã này, khác cả nhóm">riêng: ${esc(ds.join(" · "))}</code>`:"";
 }
 let tsG=null;
-function moTs(gid,itemId){
+function moTs(gid,pham){
   const g=S.groups.find(v=>v.id===gid);if(!g)return;
   tsG=gid;
   const sel=document.getElementById("tsPham");
   sel.innerHTML=`<option value="">Cả nhóm — ${esc(g.ten)}</option>`
+    +dsDeNhom(g).map(de=>`<option value="de:${de}">Riêng đế ${de} — ${g.items.filter(it=>deCua(it)===de).length} mã</option>`).join("")
     +g.items.map(it=>`<option value="${it.id}">Riêng: ${esc(it.ten||it.sku)} (${esc(it.sku)})</option>`).join("");
-  sel.value=itemId||"";
+  sel.value=pham||"";
   veTsForm();
   document.getElementById("tsModal").hidden=false;
 }
+/** Đang sửa tầng nào: {g, de} | {g, it} | {g}. */
+function phamTs(){
+  const g=S.groups.find(v=>v.id===tsG);if(!g)return null;
+  const v=document.getElementById("tsPham").value;
+  if(v.startsWith("de:"))return {g,de:v.slice(3)};
+  return {g,it:v?g.items.find(x=>x.id===v):null};
+}
 function veTsForm(){
-  const g=S.groups.find(v=>v.id===tsG);if(!g)return;
-  const id=document.getElementById("tsPham").value,it=id?g.items.find(v=>v.id===id):null;
-  const cua=it?(it.ts||{}):(g.ts||{}),nhom=g.ts||{};
+  const P=phamTs();if(!P)return;const {g,de,it}=P;
+  /* giá trị đang có ở tầng này, và giá trị "giống …" của tầng trên */
+  const cua=it?(it.ts||{}):de?tsDeCua(g,de):(g.ts||{});
+  const tren=it?Object.assign({},g.ts||{},tsDeCua(g,deCua(it))):de?(g.ts||{}):{};
+  const tenTren=it?"Giống nhóm":"Giống cả nhóm";
   document.getElementById("tsForm").innerHTML=TS.map(f=>{
     const v=cua[f.k];
     if(f.tien)return `<label><span class="lbl">${f.ten}</span>
       <input type="text" inputmode="numeric" data-tsk="${f.k}" value="${v?esc(String(v)):""}"
-        placeholder="${it?(nhom.gia?"giống nhóm: "+tienVN(nhom.gia):"vd 450k"):"vd 450k hoặc 450.000"}"></label>`;
-    const trong=it?`Giống cả nhóm${nhom[f.k]?" ("+nhom[f.k]+")":""}`:"— chưa chọn —";
+        placeholder="${(it||de)?(tren.gia?tenTren.toLowerCase()+": "+tienVN(tren.gia):"vd 450k"):"vd 450k hoặc 450.000"}"></label>`;
+    const trong=(it||de)?`${tenTren}${tren[f.k]?" ("+tren[f.k]+")":""}`:"— chưa chọn —";
     return `<label><span class="lbl">${f.ten}</span><select data-tsk="${f.k}">
       <option value="">${esc(trong)}</option>${f.ds.map(x=>`<option${x===v?" selected":""}>${esc(x)}</option>`).join("")}</select></label>`;
   }).join("");
 }
 function luuTs(){
-  const g=S.groups.find(v=>v.id===tsG);if(!g)return;
-  const id=document.getElementById("tsPham").value,it=id?g.items.find(v=>v.id===id):null;
+  const P=phamTs();if(!P)return;const {g,de,it}=P;
   const o={};
   for(const el of document.querySelectorAll("#tsForm [data-tsk]")){
     const f=TS.find(x=>x.k===el.dataset.tsk),raw=el.value.trim();
@@ -1435,10 +1470,12 @@ function luuTs(){
     if(f.tien){const n=docGia(raw);if(!n){toast("Giá bán không đọc được: "+raw);el.focus();return}o[f.k]=n}
     else o[f.k]=raw;
   }
-  const dich=it||g;
-  if(Object.keys(o).length)dich.ts=o;else delete dich.ts;
+  const co=Object.keys(o).length;
+  if(it){if(co)it.ts=o;else delete it.ts}
+  else if(de){g.tsDe=g.tsDe||{};if(co)g.tsDe[de]=o;else delete g.tsDe[de];if(!Object.keys(g.tsDe).length)delete g.tsDe}
+  else{if(co)g.ts=o;else delete g.ts}
   save();renderBoard();veTsForm();
-  toast(it?`Đã lưu thông số riêng cho ${it.ten||it.sku}`:`Đã lưu thông số cho cả nhóm ${g.ten}`);
+  toast(it?`Đã lưu thông số riêng cho ${it.ten||it.sku}`:de?`Đã lưu thông số riêng cho các mã đế ${de}`:`Đã lưu thông số cho cả nhóm ${g.ten}`);
 }
 function doanDe(it){
   const m=String(it.ten||"").match(/(?:^|[^a-z])(tf|fg|mg|ag)(?:[^a-z]|$)/i);
@@ -1751,6 +1788,7 @@ function fbCay(){
   S.groups.forEach((g,i)=>{
     t.nhom[g.id]={ten:g.ten||"",tt:i,sizes:(g.sizes||[]).map(chuanSz).join(","),th:thCua(g)};
     if(g.ts&&Object.keys(g.ts).length)t.nhom[g.id].ts=JSON.stringify(g.ts);   /* thông số sản phẩm */
+    if(g.tsDe&&Object.keys(g.tsDe).length)t.nhom[g.id].tsd=JSON.stringify(g.tsDe);  /* riêng theo loại đế */
     g.items.forEach((it,j)=>{
       t.mh[it.sku]={ten:it.ten||"",gid:g.id,tt:j,phu:maPhu(it).join(","),
         phoi:dsPhoi(it).join(",")};
@@ -1790,6 +1828,10 @@ function fbCay(){
   return t;
 }
 /** Thông số lưu trên Firebase dạng chuỗi JSON → {ts:{…}} để trải vào nhóm / mã; hỏng thì {}. */
+function docTsDe(v){
+  if(!v)return {};
+  try{const o=JSON.parse(v);return o&&typeof o==="object"&&Object.keys(o).length?{tsDe:o}:{}}catch(e){return {}}
+}
 function docTs(v){
   if(!v)return {};
   try{const o=JSON.parse(v);return o&&typeof o==="object"&&Object.keys(o).length?{ts:o}:{}}catch(e){return {}}
@@ -1829,7 +1871,7 @@ function fbVeS(t){
   if(+cai.suagio)S.daSuaGio=1;
   if(cai.nap!==undefined){const n=napTuChuoi(cai.nap);if(n)S.napFile=n}
   const gs=Object.keys(nhom).sort((a,b)=>(+nhom[a].tt||0)-(+nhom[b].tt||0))
-    .map(id=>({id,ten:String(nhom[id].ten||""),th:chuanTh(nhom[id].th),...docTs(nhom[id].ts),
+    .map(id=>({id,ten:String(nhom[id].ten||""),th:chuanTh(nhom[id].th),...docTs(nhom[id].ts),...docTsDe(nhom[id].tsd),
       sizes:String(nhom[id].sizes||"").split(",").map(chuanSz).filter(Boolean),items:[]}));
   const theo={};gs.forEach(g=>theo[g.id]=g);
   Object.keys(mh).sort((a,b)=>(+mh[a].tt||0)-(+mh[b].tt||0)).forEach(sku=>{
@@ -1937,6 +1979,7 @@ function fbDatLa(m){
       g.th=chuanTh(v.th);
       g.sizes=String(v.sizes||"").split(",").map(chuanSz).filter(Boolean);
       const t2=docTs(v.ts);if(t2.ts)g.ts=t2.ts;else delete g.ts;
+      const t4=docTsDe(v.tsd);if(t4.tsDe)g.tsDe=t4.tsDe;else delete g.tsDe;
     }else if(a[0]==="mh"){
       if(v===null){S.groups.forEach(g=>{g.items=g.items.filter(it=>it.sku!==a[1])});continue}
       const g=S.groups.find(g2=>g2.id===v.gid)||S.groups[0];if(!g)continue;
