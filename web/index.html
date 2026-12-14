@@ -251,6 +251,7 @@ td.pic .ph{width:54px;height:54px;border-radius:9px;background:var(--sunk);displ
 td.pic .ph img{width:100%;height:100%;object-fit:cover;display:block}
 td.pic .ph span{font-size:10px;color:var(--ink3);text-align:center;padding:2px}
 table.grid td.sku{text-align:left;padding:6px 12px;width:210px;min-width:170px}
+table.grid td.cell.bo{background:var(--bg);box-shadow:none}
 td.sku.co-de{padding-right:58px}
 td.sku .de{position:absolute;right:10px;top:50%;transform:translateY(-50%);min-width:38px;height:24px;padding:0 7px;
   border-radius:99px;border:1px solid transparent;font:700 11.5px/22px var(--mono);letter-spacing:.04em;cursor:pointer;
@@ -527,6 +528,8 @@ table.list tr.huy code{text-decoration:line-through}
       <button data-m="order" aria-pressed="false">Đặt hàng</button>
     </div>
     <button class="btn sm noprint hepOnly" id="btnTen">Hiện mã SKU</button>
+    <button class="btn sm noprint" id="btnCan" hidden aria-pressed="false"
+      title="Lúc đặt hàng: chỉ hiện size và mã có ô tô màu (sắp hết, hết, âm); ô trắng để trống">Chỉ ô cần đặt</button>
   </div>
   <div class="bar noprint" id="thBar"></div>
   <div class="find noprint">
@@ -745,7 +748,7 @@ table.list tr.huy code{text-decoration:line-through}
 "use strict";
 const KEY="ijkho.v1";
 /* Phiên bản phần mềm. Phải trùng với web/version.json thì mới báo bản mới đúng. */
-const APP_VER="9.8", APP_TEN="thông số riêng theo loại đế — Ijomi đế MG tự là khâu mũi";
+const APP_VER="9.9", APP_TEN="đặt hàng: nút Chỉ ô cần đặt — ẩn size và ô trắng";
 const uid=()=>Math.random().toString(36).slice(2,9);
 /* Ngày phải tính theo giờ máy, KHÔNG dùng toISOString vì cái đó ra giờ UTC.
    Việt Nam là UTC+7 nên mọi lượt trước 7 giờ sáng sẽ bị ghi lùi một ngày. */
@@ -3155,13 +3158,18 @@ function renderBoard(){
   if(mode==="order"&&chiHienDat){
     nhom=nhom.map(x=>({g:x.g,ds:x.ds.filter(it=>datItem(it)>0)})).filter(x=>x.ds.length);
   }else if(timKiem)nhom=nhom.filter(x=>x.ds.length);
+  if(locCan())nhom=nhom.map(x=>({g:x.g,ds:x.ds.filter(it=>SZ(x.g).some(z=>canDatO(it,z)))})).filter(x=>x.ds.length);
   const info=document.getElementById("findInfo");
   const soMa=nhomHien().reduce((a,g)=>a+g.items.length,0);
   if(info)info.textContent=(timKiem
     ? `Thấy ${nhom.reduce((a,x)=>a+x.ds.length,0)} mã trong ${nhom.length} nhóm`
     : `${soMa} mã hàng · ${nhomHien().length} nhóm`)+(thHT?` · ${tenTh()}`:"");
   if(!nhom.length){
-    box.innerHTML=timKiem||!thHT
+    veNutCan();
+    box.innerHTML=locCan()
+      ?`<p class="empty">Không có ô nào cần đặt${thHT?" ở "+esc(tenTh()):""} — mọi size còn đủ hàng.
+         Bấm <b>↩ Hiện đủ size</b> để xem cả bảng.</p>`
+      :timKiem||!thHT
       ?'<p class="empty">Không có mã hàng nào khớp. Xoá bớt chữ trong ô tìm kiếm.</p>'
       :`<p class="empty">Chưa có nhóm hàng nào thuộc ${esc(tenTh())}.
          Bấm <b>Tất cả</b> ở trên để xem hết, hoặc thêm nhóm mới.</p>`;
@@ -3170,6 +3178,7 @@ function renderBoard(){
   box.innerHTML=nhom.map(({g,ds})=>{
     /* nhóm không size chỉ có một cột số, dư chỗ: luôn hiện tên, bỏ cột tổng thừa */
     const ks=khongSize(g),gon=ks?false:gonDat(),xoa=!gon&&mode!=="order";
+    const cot=locCan()?cotCanDat(g,ds):SZ(g);   /* lọc "chỉ ô cần đặt": bớt cột size trắng */
     return `
     ${gon?`<div class="gcap">${esc(g.ten)}
       ${thCua(g)?`<span class="thtxt">${esc(thCua(g))}</span>`:""}
@@ -3189,29 +3198,30 @@ function renderBoard(){
             title="Thương hiệu của nhóm này">${thCua(g)?esc(thCua(g)):"＋ hãng"}</button>
           ${g.items.length?"":`<button class="btn sm warn noprint" data-delgroup="${g.id}" title="Xoá nhóm rỗng">✕</button>`}`}
         </th>
-        ${SZ(g).map(s=>`<th class="sz">${thSz(s)}${ks&&mode!=="order"?` <span class="tongks">· ${totGroup(g)}</span>`:""}</th>`).join("")}
+        ${cot.map(s=>`<th class="sz">${thSz(s)}${ks&&mode!=="order"?` <span class="tongks">· ${totGroup(g)}</span>`:""}</th>`).join("")}
         ${ks?"":`<th class="sum">${mode==="order"?"Tổng":totGroup(g)}</th>`}
         ${xoa?'<th class="noprint" style="width:44px"></th>':""}
       </tr></thead>
-      <tbody>${mode!=="order"&&!ks?tsRow(g,(gon?1:2)+SZ(g).length+1+(xoa?1:0)):""}${ds.length?"":`<tr><td colspan="${SZ(g).length+(gon?2:xoa?4:3)-(ks?1:0)}" class="empty" style="padding:18px">
+      <tbody>${mode!=="order"&&!ks?tsRow(g,(gon?1:2)+cot.length+1+(xoa?1:0)):""}${ds.length?"":`<tr><td colspan="${cot.length+(gon?2:xoa?4:3)-(ks?1:0)}" class="empty" style="padding:18px">
         Nhóm này chưa có mã nào — bấm <b>+ mã</b> ở trên để thêm.${khongSize(g)?"":`<br>
         <span class="note">Hàng không có size (tất, túi, phụ kiện…)? Bấm <b>✎</b>, tới ô dải size gõ <b>0</b>.</span>`}</td></tr>`}
       ${ds.map((it,i)=>`${i>0&&i%8===0&&ds.length-i>=3&&!khongSize(g)?`<tr class="lapsize">
         <td class="nhac" colspan="${gon?1:2}">${gon?"":"nhắc lại size ↓"}</td>
-        ${SZ(g).map(z=>`<td>${z}</td>`).join("")}<td></td>${xoa?'<td class="noprint"></td>':""}</tr>`:""}
+        ${cot.map(z=>`<td>${z}</td>`).join("")}<td></td>${xoa?'<td class="noprint"></td>':""}</tr>`:""}
       <tr class="row">
         <td class="pic"><div class="ph" data-img="${it.id}" role="button" tabindex="0"
           title="Bấm để đổi ảnh">${anhHtml(it,it.ten)||'<span>+ ảnh</span>'}</div></td>
         ${gon?"":`<td class="sku${ks?"":" co-de"}" data-edsku="${it.id}" role="button" tabindex="0"
           title="Bấm để sửa tên và mã SKU">${ks?"":nhanDe(it)}<b class="ten">${esc(it.ten||it.sku)}</b><code>${esc(it.sku)}<span class="but">✎</span></code>${maPhu(it).length?`<code class="phu">+ ${esc(maPhu(it).join(", "))}</code>`:""}${tsRieng(it)}${
             laPhoi(it)?`<code class="phoi">phối ${esc(dsPhoi(it).join(" + "))}</code>`:""}</td>`}
-        ${SZ(g).map(s=>cellHtml(it,s)).join("")}
+        ${cot.map(s=>locCan()&&!canDatO(it,s)?'<td class="cell bo" aria-hidden="true"></td>':cellHtml(it,s)).join("")}
         ${ks?"":`<td class="tot"${mode==="order"?' style="color:var(--act)"':""}>${mode==="order"?(datItem(it)||""):totItem(it)}</td>`}
         ${xoa?`<td class="noprint"><button class="btn sm warn" data-del="${it.id}" title="Xoá dòng">✕</button></td>`:""}
       </tr>`).join("")}</tbody>
     </table>`}).join("");
   ghimCotAnh();
   renderKeo();
+  veNutCan();
   const bt=document.getElementById("btnTen");
   if(bt){
     bt.textContent=tenHien()?"Ẩn mã SKU":"Hiện mã SKU";
@@ -3278,6 +3288,24 @@ function datItem(it){
 }
 const datGroup=g=>g.items.reduce((a,it)=>a+datItem(it),0);
 let chiHienDat=false;
+/* Lúc đặt hàng: chỉ hiện ô có màu cảnh báo (sắp hết / bán chạy sắp hết / hết /
+   âm). Cột size nào không có ô màu thì ẩn, mã nào không có thì ẩn, ô trắng còn
+   lại để trống. Ô đã gõ số đặt thì luôn giữ. Khoá N không tính — không đặt thêm. */
+let chiCanDat=(()=>{try{return localStorage.getItem(KEY+".candat")==="1"}catch(e){return false}})();
+const locCan=()=>mode==="order"&&chiCanDat;
+function canDatO(it,s){
+  if(+((S.draft[it.id]||{})[s])>0)return true;
+  const c=cellOf(it,s);if(c.lock)return false;
+  return lopO(c,it,s).some(k=>k==="low"||k==="gap"||k==="zero"||k==="neg");
+}
+const cotCanDat=(g,ds)=>SZ(g).filter(z=>ds.some(it=>canDatO(it,z)));
+function veNutCan(){
+  const bc=document.getElementById("btnCan");if(!bc)return;
+  bc.hidden=mode!=="order";
+  bc.setAttribute("aria-pressed",String(chiCanDat));
+  bc.classList.toggle("pri",chiCanDat);
+  bc.textContent=chiCanDat?"↩ Hiện đủ size":"Chỉ ô cần đặt";
+}
 /* Điện thoại lúc đặt hàng: giấu cột tên và cột xoá để đủ chỗ hiện hết dải size.
    Ảnh sản phẩm giữ lại vì đó là cách nhận ra mã nhanh nhất khi không có chữ. */
 /* Hỏi thẳng CSS chứ đừng đo bằng innerWidth: thu nhỏ trang bằng hai ngón thì
@@ -5098,6 +5126,11 @@ document.addEventListener("click",async e=>{
     chiHienDat=false;save();renderBoard();return;
   }
   if(id==="locDat"){chiHienDat=!chiHienDat;renderBoard();return}
+  if(id==="btnCan"){
+    chiCanDat=!chiCanDat;
+    try{localStorage.setItem(KEY+".candat",chiCanDat?"1":"0")}catch(e){}
+    veDauBang();renderBoard();return;
+  }
   if(id==="anhDat"){chupAnhDat();return}
   if(id==="doOut"){
     const cu=pending?napTruoc(pending):null;
